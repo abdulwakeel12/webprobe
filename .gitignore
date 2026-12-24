@@ -1,0 +1,19 @@
+# Virtual environment
+.venv/
+
+# Python generated files
+__pycache__/
+*.pyc
+
+# Environment variables and secrets
+.env
+
+# Testing cache
+.pytest_cache/
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+
+# Logs
+*.log
