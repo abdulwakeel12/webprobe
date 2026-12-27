@@ -1,12 +1,14 @@
 import os
 
-from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, URL
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
 
 load_dotenv()
 
+
+# Database connection configuration
 DATABASE_URL = URL.create(
     drivername="postgresql+psycopg",
     username="webprobe_user",
@@ -16,14 +18,29 @@ DATABASE_URL = URL.create(
     database="webprobe",
 )
 
+
+# Database engine
 engine = create_engine(DATABASE_URL)
-SessionLocal = sessionmaker(bind=engine)
+
+
+# Database session factory
+SessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False
+)
+
+
+# Base class for SQLAlchemy models
+class Base(DeclarativeBase):
+    pass
+
+
+# Database dependency
 def get_db():
     db = SessionLocal()
+
     try:
         yield db
     finally:
         db.close()
-
-class Base(DeclarativeBase):
-    pass

@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi import Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from backend.app.routers.auth import router as auth_router
 
 from backend.app.database import get_db
 
@@ -10,6 +11,8 @@ app = FastAPI(
     description="Automated website testing platform",
     version="0.1.0"
 )
+
+app.include_router(auth_router)
 
 
 @app.get("/health")
