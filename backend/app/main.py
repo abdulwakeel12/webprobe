@@ -1,10 +1,11 @@
-from fastapi import FastAPI
-from fastapi import Depends
+from fastapi import FastAPI, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from backend.app.routers.auth import router as auth_router
 
+from backend.app.routers.auth import router as auth_router
+from backend.app.routers.projects import router as projects_router
 from backend.app.database import get_db
+
 
 app = FastAPI(
     title="WebProbe API",
@@ -12,12 +13,15 @@ app = FastAPI(
     version="0.1.0"
 )
 
+
 app.include_router(auth_router)
+app.include_router(projects_router)
 
 
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
 
 @app.get("/health/db")
 def database_health(db: Session = Depends(get_db)):

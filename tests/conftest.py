@@ -1,18 +1,15 @@
-from fastapi.testclient import TestClient
-
-from backend.app.main import app
-from backend.app.database import get_db
 import pytest
 
-from sqlalchemy import text
-from backend.app.database import Base
-from backend.app import models
-from sqlalchemy import create_engine
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-from backend.app.database import DATABASE_URL
+from backend.app.main import app
+from backend.app.database import Base, DATABASE_URL, get_db
+from backend.app import models
 
 
+# Configure isolated test database
 TEST_DATABASE_URL = DATABASE_URL.set(
     database="webprobe_test"
 )
@@ -25,6 +22,8 @@ TestingSessionLocal = sessionmaker(
     autocommit=False
 )
 
+
+# Database session fixture
 @pytest.fixture
 def db_session():
 
@@ -47,6 +46,8 @@ def db_session():
         db.close()
         Base.metadata.drop_all(bind=test_engine)
 
+
+# FastAPI test client fixture
 @pytest.fixture
 def client(db_session):
 
