@@ -1,12 +1,12 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.models import User, Project
+from backend.app.models import User, Project, TestRun
 from backend.app.security import decode_access_token
-from sqlalchemy import select
 
 
 oauth2_scheme = OAuth2PasswordBearer(
@@ -58,3 +58,26 @@ def get_owned_project(
         )
 
     return project
+
+def get_owned_test_run(
+    run_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+) -> TestRun:
+
+    test_run = db.scalar(
+        select(TestRun)
+        .join(Project, TestRun.project_id == Project.id)
+        .where(
+            TestRun.id == run_id,
+            Project.user_id == current_user.id
+        )
+    )
+
+    if test_run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Test run not found"
+        )
+
+    return test_run

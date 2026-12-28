@@ -1,3 +1,4 @@
+
 import pytest
 
 from fastapi.testclient import TestClient
@@ -62,3 +63,87 @@ def client(db_session):
 
     finally:
         app.dependency_overrides.pop(get_db, None)
+
+
+# Primary authenticated user fixture
+@pytest.fixture
+def auth_headers(client):
+
+    credentials = {
+        "email": "projectuser@example.com",
+        "password": "WebProbe123!"
+    }
+
+    register_response = client.post(
+        "/auth/register",
+        json=credentials
+    )
+
+    assert register_response.status_code == 201
+
+    login_response = client.post(
+        "/auth/login",
+        data={
+            "username": credentials["email"],
+            "password": credentials["password"]
+        }
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    return {
+        "Authorization": f"Bearer {token}"
+    }
+
+
+# Test project fixture
+@pytest.fixture
+def created_project(client, auth_headers):
+
+    response = client.post(
+        "/projects",
+        headers=auth_headers,
+        json={
+            "name": "Test Project",
+            "website_url": "https://example.com"
+        }
+    )
+
+    assert response.status_code == 201
+
+    return response.json()
+
+
+# Secondary authenticated user fixture
+@pytest.fixture
+def second_user_headers(client):
+
+    credentials = {
+        "email": "seconduser@example.com",
+        "password": "WebProbe123!"
+    }
+
+    register_response = client.post(
+        "/auth/register",
+        json=credentials
+    )
+
+    assert register_response.status_code == 201
+
+    login_response = client.post(
+        "/auth/login",
+        data={
+            "username": credentials["email"],
+            "password": credentials["password"]
+        }
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    return {
+        "Authorization": f"Bearer {token}"
+    }

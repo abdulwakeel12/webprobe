@@ -1,38 +1,5 @@
-import pytest
 
 from backend.app.models import TestRun as RunModel
-
-
-@pytest.fixture
-def auth_headers(client):
-
-    credentials = {
-        "email": "projectuser@example.com",
-        "password": "WebProbe123!"
-    }
-
-    register_response = client.post(
-        "/auth/register",
-        json=credentials
-    )
-
-    assert register_response.status_code == 201
-
-    login_response = client.post(
-        "/auth/login",
-        data={
-            "username": credentials["email"],
-            "password": credentials["password"]
-        }
-    )
-
-    assert login_response.status_code == 200
-
-    token = login_response.json()["access_token"]
-
-    return {
-        "Authorization": f"Bearer {token}"
-    }
 
 
 def test_create_project(client, auth_headers):
@@ -95,23 +62,6 @@ def test_create_project_without_token(client):
     )
 
     assert response.status_code == 401
-
-
-@pytest.fixture
-def created_project(client, auth_headers):
-
-    response = client.post(
-        "/projects",
-        headers=auth_headers,
-        json={
-            "name": "Test Project",
-            "website_url": "https://example.com"
-        }
-    )
-
-    assert response.status_code == 201
-
-    return response.json()
 
 
 def test_list_projects(client, auth_headers, created_project):
@@ -250,38 +200,6 @@ def test_delete_nonexistent_project(client, auth_headers):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Project not found"
-
-
-@pytest.fixture
-def second_user_headers(client):
-
-    credentials = {
-        "email": "seconduser@example.com",
-        "password": "WebProbe123!"
-    }
-
-    register_response = client.post(
-        "/auth/register",
-        json=credentials
-    )
-
-    assert register_response.status_code == 201
-
-    login_response = client.post(
-        "/auth/login",
-        data={
-            "username": credentials["email"],
-            "password": credentials["password"]
-        }
-    )
-
-    assert login_response.status_code == 200
-
-    token = login_response.json()["access_token"]
-
-    return {
-        "Authorization": f"Bearer {token}"
-    }
 
 
 def test_list_projects_isolation(

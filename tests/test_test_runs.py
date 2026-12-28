@@ -1,0 +1,491 @@
+from backend.app.models import TestRun as RunModel
+from backend.app.models import TestResult as ResultModel
+from backend.app.services import website_checks
+
+
+def test_create_test_run(client, auth_headers, created_project, db_session):
+
+    project_id = created_project["id"]
+
+    response = client.post(
+        f"/projects/{project_id}/test-runs",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 201
+
+    data = response.json()
+
+    assert data["project_id"] == project_id
+    assert data["status"] == "pending"
+    assert data["started_at"] is None
+    assert data["completed_at"] is None
+
+    # Verify database persistence
+    test_run = db_session.get(RunModel, data["id"])
+
+    assert test_run is not None
+    assert test_run.project_id == project_id
+    assert test_run.status == "pending"
+
+def test_list_test_runs(client, auth_headers, created_project):
+
+    project_id = created_project["id"]
+    url = f"/projects/{project_id}/test-runs"
+
+    first = client.post(url, headers=auth_headers)
+    second = client.post(url, headers=auth_headers)
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+
+    response = client.get(
+        url,
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data) == 2
+    assert data[0] == second.json()
+    assert data[1] == first.json()
+
+def test_list_empty_test_runs(
+    client, auth_headers, created_project
+):
+
+    project_id = created_project["id"]
+
+    response = client.get(
+        f"/projects/{project_id}/test-runs",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+def test_read_test_run(client, auth_headers, created_project):
+
+    project_id = created_project["id"]
+
+    create_response = client.post(
+        f"/projects/{project_id}/test-runs",
+        headers=auth_headers
+    )
+
+    assert create_response.status_code == 201
+
+    created_run = create_response.json()
+    run_id = created_run["id"]
+
+    response = client.get(
+        f"/test-runs/{run_id}",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        **created_run,
+        "results": []
+    }
+
+def test_create_test_run_for_another_users_project(
+    client, created_project, second_user_headers
+):
+
+    project_id = created_project["id"]
+
+    response = client.post(
+        f"/projects/{project_id}/test-runs",
+        headers=second_user_headers
+    )
+
+    assert response.status_code == 404
+
+def test_list_another_users_test_runs(
+    client, created_project, second_user_headers
+):
+
+    project_id = created_project["id"]
+
+    response = client.get(
+        f"/projects/{project_id}/test-runs",
+        headers=second_user_headers
+    )
+
+    assert response.status_code == 404
+
+def test_read_another_users_test_run(
+    client, auth_headers, created_project,
+    second_user_headers
+):
+
+    project_id = created_project["id"]
+
+    create_response = client.post(
+        f"/projects/{project_id}/test-runs",
+        headers=auth_headers
+    )
+
+    assert create_response.status_code == 201
+
+    run_id = create_response.json()["id"]
+
+    response = client.get(
+        f"/test-runs/{run_id}",
+        headers=second_user_headers
+    )
+
+    assert response.status_code == 404
+
+def test_create_test_run_nonexistent_project(client, auth_headers):
+
+    response = client.post(
+        "/projects/9999/test-runs",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Project not found"
+
+
+def test_list_test_runs_nonexistent_project(client, auth_headers):
+
+    response = client.get(
+        "/projects/9999/test-runs",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Project not found"
+
+
+def test_read_nonexistent_test_run(client, auth_headers):
+
+    response = client.get(
+        "/test-runs/9999",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Test run not found"
+
+def test_create_test_run_without_token(client, created_project):
+
+    response = client.post(
+        f"/projects/{created_project['id']}/test-runs"
+    )
+
+    assert response.status_code == 401
+
+
+def test_list_test_runs_without_token(client, created_project):
+
+    response = client.get(
+        f"/projects/{created_project['id']}/test-runs"
+    )
+
+    assert response.status_code == 401
+
+
+def test_read_test_run_without_token(
+    client, auth_headers, created_project
+):
+
+    create_response = client.post(
+        f"/projects/{created_project['id']}/test-runs",
+        headers=auth_headers
+    )
+
+    assert create_response.status_code == 201
+
+    run_id = create_response.json()["id"]
+
+    response = client.get(
+        f"/test-runs/{run_id}"
+    )
+
+    assert response.status_code == 401
+
+def test_read_test_run_with_results(
+    client, auth_headers, created_project, db_session
+):
+
+    create_response = client.post(
+        f"/projects/{created_project['id']}/test-runs",
+        headers=auth_headers
+    )
+
+    assert create_response.status_code == 201
+
+    run_id = create_response.json()["id"]
+
+    # Insert a sample test result
+    test_result = ResultModel(
+        test_run_id=run_id,
+        category="availability",
+        check_name="http_status",
+        status="passed",
+        details={"status_code": 200}
+    )
+
+    db_session.add(test_result)
+    db_session.commit()
+    db_session.refresh(test_result)
+
+    # Retrieve the test run
+    response = client.get(
+        f"/test-runs/{run_id}",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data["results"]) == 1
+
+    result = data["results"][0]
+
+    assert result["id"] == test_result.id
+    assert result["test_run_id"] == run_id
+    assert result["category"] == "availability"
+    assert result["check_name"] == "http_status"
+    assert result["status"] == "passed"
+    assert result["details"] == {"status_code": 200}
+
+
+def test_execute_test_run(
+    client, auth_headers, created_project, monkeypatch
+):
+    def mock_check(url):
+        return {
+            "category": "availability",
+            "check_name": "http_status",
+            "status": "passed",
+            "details": {"status_code": 200}
+        }
+
+    monkeypatch.setattr(
+        website_checks,
+        "check_http_status",
+        mock_check
+    )
+
+    project_id = created_project["id"]
+
+    response = client.post(
+        f"/projects/{project_id}/test-runs",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 201
+    run_id = response.json()["id"]
+
+    response = client.post(
+        f"/test-runs/{run_id}/execute",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "completed"
+    assert data["started_at"] is not None
+    assert data["completed_at"] is not None
+    assert len(data["results"]) == 1
+    assert data["results"][0]["status"] == "passed"
+    assert data["results"][0]["details"]["status_code"] == 200
+
+    response = client.get(
+        f"/test-runs/{run_id}",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json() == data
+
+
+def test_execute_completed_run(
+    client, auth_headers, created_project, monkeypatch
+):
+    def mock_check(url):
+        return {
+            "category": "availability",
+            "check_name": "http_status",
+            "status": "passed",
+            "details": {"status_code": 200}
+        }
+
+    monkeypatch.setattr(
+        website_checks,
+        "check_http_status",
+        mock_check
+    )
+
+    project_id = created_project["id"]
+
+    response = client.post(
+        f"/projects/{project_id}/test-runs",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 201
+    run_id = response.json()["id"]
+
+    response = client.post(
+        f"/test-runs/{run_id}/execute",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+
+    response = client.post(
+        f"/test-runs/{run_id}/execute",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 409
+
+    response = client.get(
+        f"/test-runs/{run_id}",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "completed"
+    assert len(response.json()["results"]) == 1
+
+
+def test_execute_run_without_token(
+    client, auth_headers, created_project
+):
+    response = client.post(
+        f"/projects/{created_project['id']}/test-runs",
+        headers=auth_headers
+    )
+    assert response.status_code == 201
+    run_id = response.json()["id"]
+
+    response = client.post(
+        f"/test-runs/{run_id}/execute"
+    )
+
+    assert response.status_code == 401
+
+
+def test_execute_another_users_run(
+    client, auth_headers, created_project,
+    second_user_headers
+):
+    response = client.post(
+        f"/projects/{created_project['id']}/test-runs",
+        headers=auth_headers
+    )
+    assert response.status_code == 201
+    run_id = response.json()["id"]
+
+    response = client.post(
+        f"/test-runs/{run_id}/execute",
+        headers=second_user_headers
+    )
+
+    assert response.status_code == 404
+
+    response = client.get(
+        f"/test-runs/{run_id}",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "pending"
+
+
+def test_execute_nonexistent_run(client, auth_headers):
+    response = client.post(
+        "/test-runs/999999/execute",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 404
+
+
+def test_execute_unsupported_website(client, auth_headers):
+    response = client.post(
+        "/projects",
+        headers=auth_headers,
+        json={
+            "name": "Unsupported Website",
+            "website_url": "https://google.com"
+        }
+    )
+
+    assert response.status_code == 201
+    project_id = response.json()["id"]
+
+    response = client.post(
+        f"/projects/{project_id}/test-runs",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 201
+    run_id = response.json()["id"]
+
+    response = client.post(
+        f"/test-runs/{run_id}/execute",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 400
+
+    response = client.get(
+        f"/test-runs/{run_id}",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "pending"
+    assert response.json()["results"] == []
+
+
+def test_execute_run_with_failed_check(
+    client, auth_headers, created_project, monkeypatch
+):
+    def mock_check(url):
+        return {
+            "category": "availability",
+            "check_name": "http_status",
+            "status": "failed",
+            "details": {"status_code": 500}
+        }
+
+    monkeypatch.setattr(
+        website_checks,
+        "check_http_status",
+        mock_check
+    )
+
+    response = client.post(
+        f"/projects/{created_project['id']}/test-runs",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 201
+    run_id = response.json()["id"]
+
+    response = client.post(
+        f"/test-runs/{run_id}/execute",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "completed"
+    assert len(data["results"]) == 1
+    assert data["results"][0]["status"] == "failed"
+    assert data["results"][0]["details"]["status_code"] == 500

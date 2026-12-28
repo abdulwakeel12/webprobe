@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, HttpUrl, StringConstraints, model_validator
-from typing import Annotated
+from typing import Annotated, Literal
 
 
 class UserCreate(BaseModel):
@@ -62,3 +62,42 @@ class ProjectResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+TestRunStatus = Literal[
+    "pending",
+    "running",
+    "completed",
+    "failed"
+]
+
+TestResultStatus = Literal[
+    "passed",
+    "failed",
+    "warning",
+    "skipped",
+    "error"
+]
+
+class TestRunResponse(BaseModel):
+    id: int
+    project_id: int
+    status: TestRunStatus
+    started_at: datetime | None
+    completed_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TestResultResponse(BaseModel):
+    id: int
+    test_run_id: int
+    category: str
+    check_name: str
+    status: TestResultStatus
+    details: dict | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TestRunDetailResponse(TestRunResponse):
+    results: list[TestResultResponse]
