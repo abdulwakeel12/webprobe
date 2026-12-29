@@ -7,8 +7,11 @@ from sqlalchemy import update
 from backend.app.models import TestRun, TestResult
 
 
+class RunClaimError(ValueError):
+    pass
 
-def start_test_run(db: Session, test_run: TestRun) -> TestRun:
+
+def queue_test_run(db: Session, test_run: TestRun) -> TestRun:
 
     statement = (
         update(TestRun)
@@ -17,8 +20,7 @@ def start_test_run(db: Session, test_run: TestRun) -> TestRun:
             TestRun.status == "pending"
         )
         .values(
-            status="running",
-            started_at=datetime.now(timezone.utc)
+            status="queued"
         )
     )
 
@@ -26,11 +28,22 @@ def start_test_run(db: Session, test_run: TestRun) -> TestRun:
 
     if result.rowcount != 1:
         db.rollback()
-        raise ValueError("Only pending test runs can be started")
+        raise ValueError("Only pending test runs can be queued")
 
     db.commit()
     db.refresh(test_run)
 
+    return test_run
+
+
+def start_test_run(db: Session, test_run: TestRun, expected_status: str = "pending") -> TestRun:
+    statement = update(TestRun).where(TestRun.id == test_run.id, TestRun.status == expected_status).values(status="running", started_at=datetime.now(timezone.utc))
+    result = db.execute(statement)
+    if result.rowcount != 1:
+        db.rollback()
+        raise RunClaimError(f"Only {expected_status} test runs can be started")
+    db.commit()
+    db.refresh(test_run)
     return test_run
 
 
@@ -87,24 +100,14 @@ def fail_test_run(db: Session, test_run: TestRun) -> TestRun:
     return test_run
 
 
-def execute_test_run(
-    db: Session,
-    test_run: TestRun,
-    run_checks: Callable[[Session, TestRun], None]
-) -> TestRun:
-
-    start_test_run(db, test_run)
-
+def execute_test_run(db: Session, test_run: TestRun, run_checks: Callable[[Session, TestRun], None], expected_status: str = "pending") -> TestRun:
+    start_test_run(db, test_run, expected_status)
     try:
         run_checks(db, test_run)
-
         return complete_test_run(db, test_run)
-
     except Exception:
         db.rollback()
-
         fail_test_run(db, test_run)
-
         raise
 
 

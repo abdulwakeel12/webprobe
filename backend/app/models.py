@@ -75,7 +75,7 @@ class TestRun(Base):
 
     __table_args__ = (
     CheckConstraint(
-        "status IN ('pending', 'running', 'completed', 'failed')",
+        "status IN ('pending', 'queued', 'running', 'completed', 'failed')",
         name="ck_test_runs_status"
     ),
 )

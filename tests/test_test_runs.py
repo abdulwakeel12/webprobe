@@ -269,7 +269,7 @@ def test_read_test_run_with_results(
 
 
 def test_execute_test_run(
-    client, auth_headers, created_project, monkeypatch
+    client, auth_headers, created_project, monkeypatch, inline_worker
 ):
     def mock_check(url):
         return {
@@ -304,6 +304,9 @@ def test_execute_test_run(
         headers=auth_headers
     )
 
+    assert response.status_code == 202
+    assert response.json()["status"] == "queued"
+    response = client.get(f"/test-runs/{run_id}", headers=auth_headers)
     assert response.status_code == 200
 
     data = response.json()
@@ -350,7 +353,7 @@ def test_execute_test_run(
 
 
 def test_execute_completed_run(
-    client, auth_headers, created_project, monkeypatch
+    client, auth_headers, created_project, monkeypatch, inline_worker
 ):
     def mock_check(url):
         return {
@@ -385,6 +388,9 @@ def test_execute_completed_run(
         headers=auth_headers
     )
 
+    assert response.status_code == 202
+    assert response.json()["status"] == "queued"
+    response = client.get(f"/test-runs/{run_id}", headers=auth_headers)
     assert response.status_code == 200
 
     response = client.post(
@@ -501,7 +507,7 @@ def test_execute_unsupported_website(client, auth_headers):
 
 
 def test_execute_run_with_failed_check(
-    client, auth_headers, created_project, monkeypatch
+    client, auth_headers, created_project, monkeypatch, inline_worker
 ):
     def mock_check(url):
         return {
@@ -530,6 +536,9 @@ def test_execute_run_with_failed_check(
         headers=auth_headers
     )
 
+    assert response.status_code == 202
+    assert response.json()["status"] == "queued"
+    response = client.get(f"/test-runs/{run_id}", headers=auth_headers)
     assert response.status_code == 200
 
     data = response.json()
@@ -561,3 +570,17 @@ def test_execute_run_with_failed_check(
         "status_code": 500,
         "redirect_location": None
     }
+
+
+import pytest
+from sqlalchemy.orm import sessionmaker
+from backend.app import tasks
+
+
+@pytest.fixture
+def inline_worker(monkeypatch, db_session):
+    monkeypatch.setattr(tasks, "SessionLocal", sessionmaker(bind=db_session.get_bind()))
+    def execute_inline(run_id):
+        tasks.execute_website_test.run(run_id)
+        db_session.expire_all()
+    monkeypatch.setattr(tasks.execute_website_test, "delay", execute_inline)

@@ -65,6 +65,7 @@ class ProjectResponse(BaseModel):
 
 TestRunStatus = Literal[
     "pending",
+    "queued",
     "running",
     "completed",
     "failed"

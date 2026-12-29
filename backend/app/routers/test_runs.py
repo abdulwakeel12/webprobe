@@ -1,3 +1,7 @@
+from kombu.exceptions import OperationalError
+from sqlalchemy import update
+from backend.app.services.execution import queue_test_run
+from backend.app.tasks import execute_website_test
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,8 +16,6 @@ from backend.app.schemas import (
     TestRunResponse,
     TestRunDetailResponse
 )
-from backend.app.services.execution import execute_test_run
-from backend.app.services.website_checks import run_website_checks
 
 router = APIRouter(
     tags=["Test Runs"]
@@ -64,42 +66,21 @@ def read_test_run(
     return test_run
 
 
-@router.post(
-    "/test-runs/{run_id}/execute",
-    response_model=TestRunDetailResponse
-)
-def execute_run(
-    test_run: TestRun = Depends(get_owned_test_run),
-    db: Session = Depends(get_db)
-):
-
+@router.post("/test-runs/{run_id}/execute", response_model=TestRunResponse, status_code=status.HTTP_202_ACCEPTED)
+def execute_run(test_run: TestRun = Depends(get_owned_test_run), db: Session = Depends(get_db)):
     if test_run.status != "pending":
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Only pending test runs can be executed"
-        )
-
-    if test_run.project.website_url not in (
-        "https://example.com",
-        "https://example.com/"
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Website is not an allowed test target"
-        )
-
+        raise HTTPException(status_code=409, detail="Only pending test runs can be executed")
+    if test_run.project.website_url not in ("https://example.com", "https://example.com/"):
+        raise HTTPException(status_code=400, detail="Website is not an allowed test target")
     try:
-        return execute_test_run(
-            db,
-            test_run,
-            run_website_checks
-        )
-
+        queue_test_run(db, test_run)
     except ValueError as exc:
-        if str(exc) == "Only pending test runs can be started":
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Test run has already been started"
-            ) from exc
-
-        raise
+        raise HTTPException(status_code=409, detail="Test run has already been queued or started") from exc
+    response = TestRunResponse(id=test_run.id, project_id=test_run.project_id, status=test_run.status, started_at=test_run.started_at, completed_at=test_run.completed_at)
+    try:
+        execute_website_test.delay(test_run.id)
+    except OperationalError as exc:
+        db.execute(update(TestRun).where(TestRun.id == test_run.id, TestRun.status == "queued").values(status="pending"))
+        db.commit()
+        raise HTTPException(status_code=503, detail="Task queue is temporarily unavailable") from exc
+    return response
