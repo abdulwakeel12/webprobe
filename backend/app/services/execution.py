@@ -126,7 +126,7 @@ def save_test_result(
         check_name=check_name,
         status=status,
         details=details
-    )
+)
 
     db.add(result)
 

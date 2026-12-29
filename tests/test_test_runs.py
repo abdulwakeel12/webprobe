@@ -1,6 +1,16 @@
 from backend.app.models import TestRun as RunModel
 from backend.app.models import TestResult as ResultModel
 from backend.app.services import website_checks
+from backend.app.services.browser_checks import skipped_browser_checks
+from backend.app.services.tls_checks import NAMES
+from backend.app.services.check_results import result
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def isolate_phase8_network(monkeypatch):
+    monkeypatch.setattr(website_checks, "run_browser_checks", lambda url: skipped_browser_checks("mock"))
+    monkeypatch.setattr(website_checks, "run_tls_checks", lambda url: [result("ssl_https", n, "skipped") for n in NAMES])
 
 
 def test_create_test_run(client, auth_headers, created_project, db_session):
@@ -257,6 +267,7 @@ def test_read_test_run_with_results(
     assert result["details"] == {"status_code": 200}
 
 
+
 def test_execute_test_run(
     client, auth_headers, created_project, monkeypatch
 ):
@@ -265,7 +276,11 @@ def test_execute_test_run(
             "category": "availability",
             "check_name": "http_status",
             "status": "passed",
-            "details": {"status_code": 200}
+            "details": {
+                "status_code": 200,
+                "response_time_ms": 250.0,
+                "redirect_location": None
+            }
         }
 
     monkeypatch.setattr(
@@ -296,9 +311,34 @@ def test_execute_test_run(
     assert data["status"] == "completed"
     assert data["started_at"] is not None
     assert data["completed_at"] is not None
-    assert len(data["results"]) == 1
-    assert data["results"][0]["status"] == "passed"
-    assert data["results"][0]["details"]["status_code"] == 200
+    assert len(data["results"]) == 25
+
+    results = {
+        result["check_name"]: result
+        for result in data["results"]
+    }
+
+    http_result = results["http_status"]
+
+    assert http_result["category"] == "availability"
+    assert http_result["status"] == "passed"
+    assert http_result["test_run_id"] == run_id
+    assert http_result["details"]["status_code"] == 200
+
+    performance_result = results["response_time"]
+
+    assert performance_result["category"] == "performance"
+    assert performance_result["status"] == "passed"
+    assert performance_result["test_run_id"] == run_id
+    assert performance_result["details"]["response_time_ms"] == 250.0
+
+    redirect_result = http_result["details"]["redirect"]
+    assert redirect_result["category"] == "availability"
+    assert redirect_result["status"] == "passed"
+    assert redirect_result["details"] == {
+        "status_code": 200,
+        "redirect_location": None
+    }
 
     response = client.get(
         f"/test-runs/{run_id}",
@@ -317,7 +357,11 @@ def test_execute_completed_run(
             "category": "availability",
             "check_name": "http_status",
             "status": "passed",
-            "details": {"status_code": 200}
+            "details": {
+                "status_code": 200,
+                "response_time_ms": 250.0,
+                "redirect_location": None
+            }
         }
 
     monkeypatch.setattr(
@@ -357,7 +401,12 @@ def test_execute_completed_run(
 
     assert response.status_code == 200
     assert response.json()["status"] == "completed"
-    assert len(response.json()["results"]) == 1
+    assert len(response.json()["results"]) == 25
+
+    assert {
+        result["check_name"]
+        for result in response.json()["results"]
+    } == {"http_status", "response_time", "connection_failure", "timeout", *NAMES, *(r["check_name"] for r in skipped_browser_checks("mock"))}
 
 
 def test_execute_run_without_token(
@@ -486,6 +535,29 @@ def test_execute_run_with_failed_check(
     data = response.json()
 
     assert data["status"] == "completed"
-    assert len(data["results"]) == 1
-    assert data["results"][0]["status"] == "failed"
-    assert data["results"][0]["details"]["status_code"] == 500
+    assert len(data["results"]) == 25
+
+    results = {
+        result["check_name"]: result
+        for result in data["results"]
+    }
+
+    http_result = results["http_status"]
+    assert http_result["category"] == "availability"
+    assert http_result["status"] == "failed"
+    assert http_result["test_run_id"] == run_id
+    assert http_result["details"]["status_code"] == 500
+
+    performance_result = results["response_time"]
+    assert performance_result["category"] == "performance"
+    assert performance_result["status"] == "skipped"
+    assert performance_result["test_run_id"] == run_id
+    assert performance_result["details"]["response_time_ms"] is None
+
+    redirect_result = http_result["details"]["redirect"]
+    assert redirect_result["category"] == "availability"
+    assert redirect_result["status"] == "skipped"
+    assert redirect_result["details"] == {
+        "status_code": 500,
+        "redirect_location": None
+    }
