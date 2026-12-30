@@ -1,4 +1,5 @@
-﻿# WebProbe — Automated Website Health Checker
+# WebProbe — Automated Website Health Checker
+[![WebProbe CI](https://github.com/abdulwakeel12/webprobe/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abdulwakeel12/webprobe/actions/workflows/ci.yml)
 
 WebProbe is a full-stack automated website health checker that identifies website issues through HTTP requests, browser automation, asynchronous background processing and structured test reporting.
 
@@ -602,3 +603,48 @@ The application supports local end-to-end website testing, asynchronous executio
 WebProbe demonstrates practical backend engineering concepts through a complete, locally deployed website testing application.
 
 No paid APIs or cloud hosting are required.
+
+
+## Continuous Integration
+
+WebProbe uses GitHub Actions to automatically verify backend and frontend changes.
+
+### Workflow Triggers
+
+- Pushes to the main branch.
+- Pull requests targeting the main branch.
+- Manual workflow execution.
+
+### Backend Verification
+
+- Ubuntu 24.04 runner.
+- Python 3.11.9.
+- PostgreSQL 17 service container.
+- Isolated webprobe_test database.
+- 122 passing automated backend tests using Pytest.
+
+### Frontend Verification
+
+- Node.js 22.
+- Reproducible dependency installation using npm ci.
+- ESLint static code analysis.
+- Vite production build.
+
+### CI Architecture
+
+Both jobs execute independently in isolated environments.
+
+CI failure detection was verified using an intentional failing test on a temporary branch. The experimental branch was subsequently removed without merging it into main.
+
+Workflow configuration: `.github/workflows/ci.yml`
+
+Application deployment remains local using Docker Compose.
+
+### Current CI Scope
+
+- Automated backend testing.
+- Frontend linting and build verification.
+- Pull request verification.
+- Automated CI status reporting.
+
+Branch protection, live infrastructure integration testing and automated deployment are outside the current CI scope.
