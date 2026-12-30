@@ -20,7 +20,10 @@ DATABASE_URL = URL.create(
 
 
 # Database engine
-engine = create_engine(DATABASE_URL)
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True,
+)
 
 
 # Database session factory

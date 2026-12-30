@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   loginUser,
   registerUser,
@@ -7,6 +7,8 @@ import {
 } from './services/api'
 import Dashboard from './components/Dashboard'
 import './App.css'
+
+const TOKEN_KEY = 'webprobe_access_token'
 
 function App() {
   const [mode, setMode] = useState('login')
@@ -17,6 +19,44 @@ function App() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
+  const [restoringSession, setRestoringSession] = useState(true)
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function restoreSession() {
+      try {
+        const savedToken = sessionStorage.getItem(TOKEN_KEY)
+
+        if (!savedToken) {
+          return
+        }
+
+        const currentUser = await getCurrentUser(savedToken)
+
+        if (!cancelled) {
+          setToken(savedToken)
+          setUser(currentUser)
+        }
+      } catch {
+        if (!cancelled) {
+          sessionStorage.removeItem(TOKEN_KEY)
+          setToken(null)
+          setUser(null)
+        }
+      } finally {
+        if (!cancelled) {
+          setRestoringSession(false)
+        }
+      }
+    }
+
+    restoreSession()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -39,6 +79,8 @@ function App() {
           data.access_token
         )
 
+        sessionStorage.setItem(TOKEN_KEY, data.access_token)
+
         setToken(data.access_token)
         setUser(currentUser)
         setPassword('')
@@ -51,6 +93,8 @@ function App() {
   }
 
   function handleLogout() {
+    sessionStorage.removeItem(TOKEN_KEY)
+
     setToken(null)
     setUser(null)
     setEmail('')
@@ -65,6 +109,17 @@ function App() {
     setError('')
     setMessage('')
     setPassword('')
+  }
+
+  if (restoringSession) {
+    return (
+      <main className="auth-page">
+        <section className="auth-card">
+          <h1>WebProbe</h1>
+          <p role="status">Checking your session...</p>
+        </section>
+      </main>
+    )
   }
 
   if (user && token) {

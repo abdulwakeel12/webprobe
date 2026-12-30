@@ -17,6 +17,8 @@ RUN python -m playwright install --with-deps chromium \
 RUN useradd --create-home worker
 
 COPY backend/ ./backend/
+COPY alembic/ ./alembic/
+COPY alembic.ini .
 
 USER worker
 
