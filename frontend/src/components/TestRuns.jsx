@@ -1,4 +1,4 @@
-
+﻿
 import { useEffect, useState } from 'react'
 import {
   createTestRun,
@@ -19,9 +19,11 @@ function TestRuns({ project, token }) {
   const [refreshKey, setRefreshKey] = useState(0)
   const [selectedRunId, setSelectedRunId] = useState(null)
 
-  const allowedTarget = [
+  const browserTestingSupported = [
     'https://example.com',
     'https://example.com/',
+    'https://www.python.org',
+    'https://www.python.org/',
   ].includes(project.website_url)
 
   const hasActiveRun = runs.some(isActive)
@@ -105,10 +107,16 @@ function TestRuns({ project, token }) {
     <section className="test-runs-panel">
       <h3>Website Testing</h3>
 
-      {!allowedTarget && (
-        <p className="error">
-          Currently, only https://example.com
-          is an allowed test target.
+      {browserTestingSupported ? (
+        <p>
+          Full testing mode: 25 checks are eligible
+          for execution.
+        </p>
+      ) : (
+        <p>
+          Standard testing mode: 9 HTTP and TLS checks
+          are eligible for execution. The 16 browser
+          checks will be skipped.
         </p>
       )}
 
@@ -124,8 +132,7 @@ function TestRuns({ project, token }) {
           disabled={
             loading ||
             submitting ||
-            hasActiveRun ||
-            !allowedTarget
+            hasActiveRun
           }
         >
           {submitting
@@ -190,13 +197,13 @@ function TestRuns({ project, token }) {
                   onClick={() => handleRun(run.id)}
                   disabled={
                     submitting ||
-                    hasActiveRun ||
-                    !allowedTarget
+                    hasActiveRun
                   }
                 >
                   Execute
                 </button>
               )}
+
               {['completed', 'failed'].includes(run.status) && (
                 <button
                   className="secondary-button"
@@ -209,6 +216,7 @@ function TestRuns({ project, token }) {
           ))}
         </div>
       )}
+
       {selectedRunId !== null && (
         <TestResults
           key={selectedRunId}

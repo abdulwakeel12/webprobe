@@ -11,7 +11,7 @@ The project was developed as a backend engineering internship project to demonst
 | --- | --- |
 | Automated website checks | 25 |
 | Testing categories | 8 |
-| Passing backend tests | 122 |
+| Passing backend tests | 175 |
 | Application database tables | 4 |
 | Docker Compose services | 6 |
 | Paid APIs required | None |
@@ -56,7 +56,7 @@ The project was developed as a backend engineering internship project to demonst
 | Frontend Linting | ESLint |
 | Containerization | Docker, Docker Compose |
 | Version Control | Git, GitHub |
-| Planned CI/CD | GitHub Actions |
+| Continuous Integration | GitHub Actions |
 
 ## Testing Categories
 
@@ -100,8 +100,8 @@ flowchart TD
 1. The user interacts with the React dashboard served by Nginx.
 2. Nginx forwards API requests to the FastAPI backend.
 3. FastAPI authenticates users and manages application records.
-4. Website test execution requests are published to Valkey.
-5. Celery workers consume queued tasks and execute website checks.
+4. FastAPI validates the public target URL before publishing execution requests to Valkey.
+5. Celery workers consume queued tasks, revalidate target URLs and execute eligible website checks.
 6. Test results are stored in PostgreSQL.
 7. The frontend polls the API to retrieve updated execution status and results.
 
@@ -238,7 +238,7 @@ The session is restored after a page refresh while the token remains valid and a
 1. Open the project dashboard.
 2. Create a new project.
 3. Enter a project name.
-4. Enter the supported website URL:
+4. Enter a public HTTP or HTTPS website URL, for example:
 
 ```text
 https://example.com
@@ -246,7 +246,7 @@ https://example.com
 
 5. Save the project.
 
-The current prototype restricts website test execution to this controlled target.
+Public targets are validated before execution. Standard mode provides 9 HTTP and TLS checks; full mode enables 16 additional browser checks only for `https://example.com` and `https://www.python.org` (with or without a trailing slash). Every completed run reports 25 checks, including skipped checks. Test only websites you are authorized to assess.
 
 ### Step 4 — Execute Website Tests
 
@@ -430,7 +430,7 @@ python -m pytest -q
 Latest verified result:
 
 ```text
-122 passed in 33.58s
+175 passed in 31.48s
 ```
 
 ### Frontend Linting
@@ -443,7 +443,7 @@ Windows PowerShell:
 docker run --rm --mount "type=bind,source=$($PWD.Path)\frontend,target=/app" --mount "type=volume,target=/app/node_modules" -w /app node:22-bookworm-slim sh -c "npm ci && npm run lint"
 ```
 
-Latest verified result: ESLint completed without reported errors.
+Phase 13 verified result: ESLint completed without reported errors. Phase 14 lint verification is pending CI.
 
 ### Frontend Production Build
 
@@ -457,8 +457,8 @@ The Docker build compiles the React application and packages the generated stati
 
 | Verification | Result |
 | --- | --- |
-| Backend automated tests | 122 passed |
-| Frontend linting | Passed |
+| Backend automated tests | 175 passed |
+| Frontend linting | Passed in Phase 13; Phase 14 CI pending |
 | Frontend production build | Passed |
 | Backend connectivity | Passed |
 | Database connectivity | Passed |
@@ -467,7 +467,8 @@ The Docker build compiles the React application and packages the generated stati
 | End-to-end website testing | Passed |
 | Docker container recreation | Passed |
 | Database persistence | Passed |
-| Fresh database migrations | Passed |
+| Fresh database migrations | Passed in earlier integration testing |
+| Phase 14 public target integration | Example, Python and Google completed; localhost rejected |
 
 ## Docker Management
 
@@ -545,7 +546,13 @@ PostgreSQL and Valkey data are stored in Docker named volumes.
 ## Security and Limitations
 
 - WebProbe is a controlled local prototype.
-- Only `https://example.com` is accepted for test execution.
+- Public HTTP/HTTPS targets are supported on standard web ports (80 and 443). URL credentials and non-public resolved IP addresses are rejected.
+- URL validation runs at API submission and again in the worker. HTTP requests use validated IP addresses with the original Host header and TLS server name; automatic redirects and environment proxies are disabled.
+- Browser checks are limited to the two exact trusted HTTPS demo targets described above. Other targets receive 16 skipped browser results.
+- Browser request interception is not a network sandbox; the worker shares the local Docker network.
+- DNS resolution is synchronous; production-grade timeout and rate controls are not implemented.
+- Browser requests are limited to GET, with a 5 MiB decoded response body cap; WebSockets and service workers are blocked.
+- Browser interception can affect measured performance and page behavior. HTTP-to-HTTPS redirect validation requires a same-host HTTPS destination.
 - External link checks are skipped under the controlled-target policy.
 - Internal link probes are capped at 10.
 - Browser requests are capped at 50.
@@ -585,7 +592,6 @@ It will cover:
 
 ## Future Improvements
 
-- GitHub Actions continuous integration.
 - Stronger website target validation and network isolation.
 - Improved background task recovery.
 - Production-grade authentication and session management.
@@ -594,7 +600,7 @@ It will cover:
 
 ## Development Status
 
-Phase 12 — Docker Deployment and Integration.
+Phase 14 — Public Website Testing and URL Security. Local implementation and integration verified; Phase 14 CI verification pending.
 
 The application supports local end-to-end website testing, asynchronous execution, structured result reporting and containerized deployment.
 
@@ -621,7 +627,7 @@ WebProbe uses GitHub Actions to automatically verify backend and frontend change
 - Python 3.11.9.
 - PostgreSQL 17 service container.
 - Isolated webprobe_test database.
-- 122 passing automated backend tests using Pytest.
+- Pytest automated backend suite (175 tests passed locally; Phase 14 CI verification pending).
 
 ### Frontend Verification
 
@@ -638,7 +644,6 @@ CI failure detection was verified using an intentional failing test on a tempora
 
 Workflow configuration: `.github/workflows/ci.yml`
 
-Application deployment remains local using Docker Compose.
 
 ### Current CI Scope
 

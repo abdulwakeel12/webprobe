@@ -7,8 +7,26 @@ from backend.app.services.check_results import result
 import pytest
 
 
+
 @pytest.fixture(autouse=True)
 def isolate_phase8_network(monkeypatch):
+    from backend.app.services import url_security
+
+    def mock_getaddrinfo(host, port, *args, **kwargs):
+        addresses = {
+            "example.com": "93.184.216.34",
+            "google.com": "142.250.190.14",
+            "127.0.0.1": "127.0.0.1",
+            "192.168.1.1": "192.168.1.1",
+            "10.0.0.1": "10.0.0.1",
+        }
+        if host not in addresses:
+            raise OSError("Unknown test hostname")
+        return [(url_security.socket.AF_INET,
+                 url_security.socket.SOCK_STREAM, 6, "",
+                 (addresses[host], port))]
+
+    monkeypatch.setattr(url_security.socket, "getaddrinfo", mock_getaddrinfo)
     monkeypatch.setattr(website_checks, "run_browser_checks", lambda url: skipped_browser_checks("mock"))
     monkeypatch.setattr(website_checks, "run_tls_checks", lambda url: [result("ssl_https", n, "skipped") for n in NAMES])
 
@@ -468,42 +486,44 @@ def test_execute_nonexistent_run(client, auth_headers):
     assert response.status_code == 404
 
 
-def test_execute_unsupported_website(client, auth_headers):
-    response = client.post(
-        "/projects",
-        headers=auth_headers,
-        json={
-            "name": "Unsupported Website",
-            "website_url": "https://google.com"
-        }
-    )
+@pytest.mark.parametrize("target", ["http://127.0.0.1", "http://192.168.1.1", "http://10.0.0.1"])
+def test_execute_unsupported_website(client, auth_headers, monkeypatch, target):
+    def unexpected_task(run_id):
+        pytest.fail("Unsafe website must not be queued")
 
+    monkeypatch.setattr(tasks.execute_website_test, "delay", unexpected_task)
+    response = client.post("/projects", headers=auth_headers, json={
+        "name": "Unsafe Website", "website_url": target,
+    })
     assert response.status_code == 201
     project_id = response.json()["id"]
-
-    response = client.post(
-        f"/projects/{project_id}/test-runs",
-        headers=auth_headers
-    )
-
+    response = client.post(f"/projects/{project_id}/test-runs", headers=auth_headers)
     assert response.status_code == 201
     run_id = response.json()["id"]
-
-    response = client.post(
-        f"/test-runs/{run_id}/execute",
-        headers=auth_headers
-    )
-
+    response = client.post(f"/test-runs/{run_id}/execute", headers=auth_headers)
     assert response.status_code == 400
-
-    response = client.get(
-        f"/test-runs/{run_id}",
-        headers=auth_headers
-    )
-
+    assert "Non-public IP" in response.json()["detail"]
+    response = client.get(f"/test-runs/{run_id}", headers=auth_headers)
     assert response.status_code == 200
     assert response.json()["status"] == "pending"
     assert response.json()["results"] == []
+
+
+def test_execute_public_website(client, auth_headers, monkeypatch):
+    published = []
+    monkeypatch.setattr(tasks.execute_website_test, "delay", published.append)
+    response = client.post("/projects", headers=auth_headers, json={
+        "name": "Public Website", "website_url": "https://google.com",
+    })
+    assert response.status_code == 201
+    project_id = response.json()["id"]
+    response = client.post(f"/projects/{project_id}/test-runs", headers=auth_headers)
+    assert response.status_code == 201
+    run_id = response.json()["id"]
+    response = client.post(f"/test-runs/{run_id}/execute", headers=auth_headers)
+    assert response.status_code == 202
+    assert response.json()["status"] == "queued"
+    assert published == [run_id]
 
 
 def test_execute_run_with_failed_check(

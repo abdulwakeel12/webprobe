@@ -8,6 +8,8 @@ import certifi
 import httpx
 
 from backend.app.services.check_results import result
+from backend.app.services.url_security import resolve_public_ips
+from backend.app.services.secure_http import secure_get
 
 
 NAMES = (
@@ -20,22 +22,48 @@ NAMES = (
 
 
 def run_tls_checks(url):
-    if url not in ("https://example.com", "https://example.com/"):
-        raise ValueError("Website is not an allowed test target")
+
+    try:
+        # Validate the submitted website.
+        resolve_public_ips(url)
+
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+
+        # Handle IPv6 hostnames correctly.
+        host = f"[{hostname}]" if ":" in hostname else hostname
+
+        https_url = f"https://{host}/"
+        http_url = f"http://{host}/"
+
+    except (ValueError, OSError) as exc:
+
+        return [
+            result(
+                "ssl_https",
+                name,
+                "error",
+                error_type=type(exc).__name__,
+                reason="Website URL validation failed",
+            )
+            for name in NAMES
+        ]
 
     values = {}
 
     try:
+        public_ips = resolve_public_ips(https_url)
+
         context = ssl.create_default_context(
             cafile=certifi.where()
         )
 
         with socket.create_connection(
-            ("example.com", 443), timeout=5
+            (public_ips[0], 443), timeout=5
         ) as sock:
 
             with context.wrap_socket(
-                sock, server_hostname="example.com"
+                sock, server_hostname=hostname
             ) as tls:
 
                 certificate = tls.getpeercert()
@@ -64,6 +92,7 @@ def run_tls_checks(url):
                 )
 
     except ssl.SSLCertVerificationError as exc:
+
         values["https_availability"] = (
             "failed",
             {"reason": "Certificate verification failed"}
@@ -71,8 +100,10 @@ def run_tls_checks(url):
 
         if exc.verify_code == 62:
             name = "hostname_validity"
+
         elif exc.verify_code == 10:
             name = "certificate_expiry"
+
         else:
             name = "certificate_trust"
 
@@ -81,7 +112,8 @@ def run_tls_checks(url):
             {"verify_code": exc.verify_code}
         )
 
-    except (OSError, ssl.SSLError) as exc:
+    except (OSError, ssl.SSLError, ValueError) as exc:
+
         values["https_availability"] = (
             "error",
             {"error_type": type(exc).__name__}
@@ -91,20 +123,15 @@ def run_tls_checks(url):
         with httpx.Client(
             timeout=5,
             follow_redirects=False,
-            trust_env=False
+            trust_env=False,
         ) as client:
 
-            with client.stream(
-                "GET", "http://example.com/"
-            ) as response:
+            with secure_get(client, http_url) as response:
 
                 location = response.headers.get("location")
 
                 target = urlsplit(
-                    urljoin(
-                        "http://example.com/",
-                        location or ""
-                    )
+                    urljoin(http_url, location or "")
                 )
 
                 ok = (
@@ -112,18 +139,22 @@ def run_tls_checks(url):
                         301, 302, 303, 307, 308
                     )
                     and target.scheme == "https"
-                    and target.hostname == "example.com"
+                    and target.hostname == hostname
+                    and target.port in (None, 443)
+                    and target.username is None
+                    and target.password is None
                 )
 
                 values["http_to_https_redirect"] = (
                     "passed" if ok else "failed",
                     {
                         "status_code": response.status_code,
-                        "location": location
+                        "location": location,
                     }
                 )
 
-    except httpx.RequestError as exc:
+    except (httpx.RequestError, ValueError) as exc:
+
         values["http_to_https_redirect"] = (
             "error",
             {"error_type": type(exc).__name__}
@@ -132,6 +163,7 @@ def run_tls_checks(url):
     results = []
 
     for name in NAMES:
+
         status, details = values.get(
             name, ("skipped", {})
         )
@@ -141,7 +173,7 @@ def run_tls_checks(url):
                 "ssl_https",
                 name,
                 status,
-                **details
+                **details,
             )
         )
 
