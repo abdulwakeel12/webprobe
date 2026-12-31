@@ -11,13 +11,12 @@ function isActive(run) {
   return ['queued', 'running'].includes(run.status)
 }
 
-function TestRuns({ project, token }) {
+function TestRuns({ project, token, mode = 'all' }) {
   const [runs, setRuns] = useState([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
-  const [selectedRunId, setSelectedRunId] = useState(null)
 
   const browserTestingSupported = [
     'https://example.com',
@@ -28,13 +27,30 @@ function TestRuns({ project, token }) {
 
   const hasActiveRun = runs.some(isActive)
 
+  const latestRun = runs
+    .filter((run) => run.status === 'completed')
+    .sort((a, b) => b.id - a.id)[0]
+
+  const latestPendingRun = runs
+    .filter((run) => run.status === 'pending')
+    .sort((a, b) => b.id - a.id)[0]
+
+  const showExecution =
+    mode === 'all' || mode === 'execution'
+
+  const showHistory =
+    mode === 'all' || mode === 'history'
+
   useEffect(() => {
     let cancelled = false
     let timer
 
     async function loadRuns() {
       try {
-        const data = await listTestRuns(token, project.id)
+        const data = await listTestRuns(
+          token,
+          project.id
+        )
 
         if (cancelled) return
 
@@ -63,12 +79,12 @@ function TestRuns({ project, token }) {
     }
   }, [token, project.id, refreshKey])
 
-  async function handleRun(existingRunId = null) {
+  async function handleRun() {
     setSubmitting(true)
     setError('')
 
     try {
-      let runId = existingRunId
+      let runId = latestPendingRun?.id ?? null
 
       if (runId === null) {
         const created = await createTestRun(
@@ -105,125 +121,78 @@ function TestRuns({ project, token }) {
 
   return (
     <section className="test-runs-panel">
-      <h3>Website Testing</h3>
-
-      {browserTestingSupported ? (
-        <p>
-          Full testing mode: 25 checks are eligible
-          for execution.
-        </p>
-      ) : (
-        <p>
-          Standard testing mode: 9 HTTP and TLS checks
-          are eligible for execution. The 16 browser
-          checks will be skipped.
-        </p>
-      )}
-
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
 
-      <div className="project-actions">
-        <button
-          onClick={() => handleRun()}
-          disabled={
-            loading ||
-            submitting ||
-            hasActiveRun
-          }
-        >
-          {submitting
-            ? 'Submitting...'
-            : hasActiveRun
-              ? 'Test in progress...'
-              : 'Run Test'}
-        </button>
+      {showExecution && (
+        <>
+          <p>
+            {browserTestingSupported
+              ? 'Full testing mode — 25 checks eligible.'
+              : 'Standard testing mode — 9 checks eligible, 16 browser checks skipped.'}
+          </p>
 
-        <button
-          className="secondary-button"
-          onClick={() =>
-            setRefreshKey((previous) => previous + 1)
-          }
-          disabled={loading || submitting}
-        >
-          Refresh History
-        </button>
-      </div>
-
-      <h3>Test Run History</h3>
-
-      {loading ? (
-        <p>Loading test runs...</p>
-      ) : runs.length === 0 ? (
-        <p>No test runs available.</p>
-      ) : (
-        <div className="test-run-list">
-          {runs.map((run) => (
-            <article
-              className="test-run-card"
-              key={run.id}
+          <div className="project-actions">
+            <button
+              onClick={handleRun}
+              disabled={
+                loading ||
+                submitting ||
+                hasActiveRun ||
+                Boolean(error)
+              }
             >
-              <div>
-                <strong>Test Run #{run.id}</strong>
+              {submitting
+                ? 'Submitting...'
+                : hasActiveRun
+                  ? 'Test in progress...'
+                  : 'Run Test'}
+            </button>
 
-                <p>
-                  Started: {run.started_at
-                    ? new Date(
-                        run.started_at
-                      ).toLocaleString()
-                    : 'Not started'}
-                </p>
-
-                <p>
-                  Completed: {run.completed_at
-                    ? new Date(
-                        run.completed_at
-                      ).toLocaleString()
-                    : 'Not completed'}
-                </p>
-              </div>
-
-              <span
-                className={`run-status status-${run.status}`}
+            {error && (
+              <button
+                className="secondary-button"
+                onClick={() =>
+                  setRefreshKey(
+                    (previous) => previous + 1
+                  )
+                }
+                disabled={submitting}
               >
-                {run.status}
-              </span>
-
-              {run.status === 'pending' && (
-                <button
-                  onClick={() => handleRun(run.id)}
-                  disabled={
-                    submitting ||
-                    hasActiveRun
-                  }
-                >
-                  Execute
-                </button>
-              )}
-
-              {['completed', 'failed'].includes(run.status) && (
-                <button
-                  className="secondary-button"
-                  onClick={() => setSelectedRunId(run.id)}
-                >
-                  View Results
-                </button>
-              )}
-            </article>
-          ))}
-        </div>
+                Retry
+              </button>
+            )}
+          </div>
+        </>
       )}
 
-      {selectedRunId !== null && (
-        <TestResults
-          key={selectedRunId}
-          runId={selectedRunId}
-          token={token}
-          onClose={() => setSelectedRunId(null)}
-        />
+      {showHistory && (
+        <section className="latest-report">
+          {loading ? (
+            <p>Loading test results...</p>
+          ) : (
+            <>
+              {hasActiveRun && (
+                <p>New test in progress...</p>
+              )}
+
+              {latestRun ? (
+                <TestResults
+                  key={latestRun.id}
+                  runId={latestRun.id}
+                  token={token}
+                />
+              ) : (
+                !error && (
+                  <p>No test results available.</p>
+                )
+              )}
+            </>
+          )}
+        </section>
       )}
     </section>
   )

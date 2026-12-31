@@ -6,6 +6,12 @@ from backend.app.services.tls_checks import NAMES
 from backend.app.services.check_results import result
 import pytest
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from backend.app.database import get_db
+from backend.app.main import app
+
 
 
 @pytest.fixture(autouse=True)
@@ -604,3 +610,135 @@ def inline_worker(monkeypatch, db_session):
         tasks.execute_website_test.run(run_id)
         db_session.expire_all()
     monkeypatch.setattr(tasks.execute_website_test, "delay", execute_inline)
+
+
+@pytest.mark.parametrize(
+    "active_status",
+    ["queued", "running"]
+)
+def test_reject_overlapping_test_runs(
+    client, auth_headers, created_project,
+    db_session, monkeypatch, active_status
+):
+    project_id = created_project["id"]
+
+    published = []
+
+    monkeypatch.setattr(
+        tasks.execute_website_test,
+        "delay",
+        published.append
+    )
+
+    active_run = RunModel(
+        project_id=project_id,
+        status=active_status
+    )
+
+    pending_run = RunModel(
+        project_id=project_id,
+        status="pending"
+    )
+
+    db_session.add_all([
+        active_run,
+        pending_run
+    ])
+
+    db_session.commit()
+
+    active_id = active_run.id
+    pending_id = pending_run.id
+
+    response = client.post(
+        f"/test-runs/{pending_id}/execute",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 409
+
+    assert response.json()["detail"] == (
+        "A test is already in progress for this project"
+    )
+
+    db_session.expire_all()
+
+    assert db_session.get(
+        RunModel, active_id
+    ).status == active_status
+
+    assert db_session.get(
+        RunModel, pending_id
+    ).status == "pending"
+
+    assert published == []
+
+
+def test_concurrent_execution_requests(
+    client, auth_headers, created_project,
+    db_session, monkeypatch
+):
+    project_id = created_project["id"]
+
+    first_run = RunModel(project_id=project_id)
+    second_run = RunModel(project_id=project_id)
+
+    db_session.add_all([first_run, second_run])
+    db_session.commit()
+
+    run_ids = [first_run.id, second_run.id]
+
+    published = []
+
+    monkeypatch.setattr(
+        tasks.execute_website_test,
+        "delay",
+        published.append
+    )
+
+    SessionFactory = sessionmaker(
+        bind=db_session.get_bind()
+    )
+
+    def independent_db():
+        with SessionFactory() as session:
+            yield session
+
+    previous_override = app.dependency_overrides[get_db]
+
+    barrier = Barrier(2)
+
+    def execute(run_id):
+        barrier.wait(timeout=10)
+
+        return client.post(
+            f"/test-runs/{run_id}/execute",
+            headers=auth_headers
+        )
+
+    app.dependency_overrides[get_db] = independent_db
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            responses = list(
+                executor.map(execute, run_ids)
+            )
+    finally:
+        app.dependency_overrides[get_db] = previous_override
+
+    status_codes = sorted(
+        response.status_code
+        for response in responses
+    )
+
+    assert status_codes == [202, 409]
+    assert len(published) == 1
+
+    db_session.expire_all()
+
+    statuses = sorted(
+        db_session.get(RunModel, run_id).status
+        for run_id in run_ids
+    )
+
+    assert statuses == ["pending", "queued"]

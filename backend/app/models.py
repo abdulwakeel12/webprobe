@@ -3,7 +3,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import String, DateTime, ForeignKey, CheckConstraint, UniqueConstraint, func
+from sqlalchemy import (
+    String,
+    DateTime,
+    ForeignKey,
+    CheckConstraint,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -29,9 +36,9 @@ class User(Base):
         nullable=False
     )
 
-    # Relationships
     projects: Mapped[list[Project]] = relationship(
-        back_populates="user"
+        back_populates="user",
+        cascade="all, delete-orphan"
     )
 
 
@@ -60,13 +67,13 @@ class Project(Base):
         nullable=False
     )
 
-    # Relationships
     user: Mapped[User] = relationship(
         back_populates="projects"
     )
 
     test_runs: Mapped[list[TestRun]] = relationship(
-        back_populates="project"
+        back_populates="project",
+        cascade="all, delete-orphan"
     )
 
 
@@ -74,11 +81,11 @@ class TestRun(Base):
     __tablename__ = "test_runs"
 
     __table_args__ = (
-    CheckConstraint(
-        "status IN ('pending', 'queued', 'running', 'completed', 'failed')",
-        name="ck_test_runs_status"
-    ),
-)
+        CheckConstraint(
+            "status IN ('pending', 'queued', 'running', 'completed', 'failed')",
+            name="ck_test_runs_status"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
 
@@ -104,13 +111,13 @@ class TestRun(Base):
         nullable=True
     )
 
-    # Relationships
     project: Mapped[Project] = relationship(
         back_populates="test_runs"
     )
 
     results: Mapped[list[TestResult]] = relationship(
-        back_populates="test_run"
+        back_populates="test_run",
+        cascade="all, delete-orphan"
     )
 
 
@@ -118,17 +125,17 @@ class TestResult(Base):
     __tablename__ = "test_results"
 
     __table_args__ = (
-    CheckConstraint(
-        "status IN ('passed', 'failed', 'warning', 'skipped', 'error')",
-        name="ck_test_results_status"
-    ),
-    UniqueConstraint(
-        "test_run_id",
-        "category",
-        "check_name",
-        name="uq_test_results_check"
-    ),
-)
+        CheckConstraint(
+            "status IN ('passed', 'failed', 'warning', 'skipped', 'error')",
+            name="ck_test_results_status"
+        ),
+        UniqueConstraint(
+            "test_run_id",
+            "category",
+            "check_name",
+            name="uq_test_results_check"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
 
@@ -154,7 +161,6 @@ class TestResult(Base):
         JSONB, nullable=True
     )
 
-    # Relationships
     test_run: Mapped[TestRun] = relationship(
         back_populates="results"
     )

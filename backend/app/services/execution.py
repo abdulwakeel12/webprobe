@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from collections.abc import Callable
 from sqlalchemy.orm import Session
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from backend.app.models import TestRun, TestResult
 
@@ -48,6 +48,7 @@ def start_test_run(db: Session, test_run: TestRun, expected_status: str = "pendi
 
 
 
+
 def complete_test_run(db: Session, test_run: TestRun) -> TestRun:
 
     statement = (
@@ -67,6 +68,17 @@ def complete_test_run(db: Session, test_run: TestRun) -> TestRun:
     if result.rowcount != 1:
         db.rollback()
         raise ValueError("Only running test runs can be completed")
+
+    previous_runs = db.scalars(
+        select(TestRun).where(
+            TestRun.project_id == test_run.project_id,
+            TestRun.id != test_run.id,
+            TestRun.status.in_(["completed", "failed"])
+        )
+    ).all()
+
+    for previous_run in previous_runs:
+        db.delete(previous_run)
 
     db.commit()
     db.refresh(test_run)

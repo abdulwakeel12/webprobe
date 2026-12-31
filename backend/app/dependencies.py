@@ -81,3 +81,24 @@ def get_owned_test_run(
         )
 
     return test_run
+
+
+def lock_user_for_write(
+    db: Session,
+    user_id: int
+) -> User:
+    user = db.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    return user

@@ -160,3 +160,11 @@ export function executeTestRun(token, runId) {
     }
   )
 }
+
+export function deleteAccount(token, password) {
+  return apiRequest('/auth/me', {
+    method: 'DELETE',
+    body: { password },
+    token,
+  })
+}

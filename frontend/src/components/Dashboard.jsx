@@ -1,27 +1,28 @@
-
 import { useEffect, useState } from 'react'
 import {
   listProjects,
   createProject,
   updateProject,
   deleteProject,
+  deleteAccount,
 } from '../services/api'
 import TestRuns from './TestRuns'
+import LandingPage from './LandingPage'
 
-function Dashboard({ user, token, onLogout }) {
+function Dashboard({ token, onLogout }) {
+  const [activeTab, setActiveTab] = useState('home')
   const [projects, setProjects] = useState([])
   const [name, setName] = useState('')
   const [websiteUrl, setWebsiteUrl] = useState('')
   const [editingId, setEditingId] = useState(null)
-  const [selectedProjectId, setSelectedProjectId] = useState(null)
+  const [expandedProjects, setExpandedProjects] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-
-  const selectedProject = projects.find(
-    (project) => project.id === selectedProjectId
-  )
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false)
+  const [accountPassword, setAccountPassword] = useState('')
+  const [deletingAccount, setDeletingAccount] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -55,6 +56,20 @@ function Dashboard({ user, token, onLogout }) {
     setName('')
     setWebsiteUrl('')
     setEditingId(null)
+  }
+
+  function switchTab(tab) {
+    setActiveTab(tab)
+    setError('')
+    setMessage('')
+  }
+
+  function toggleResults(projectId) {
+    setExpandedProjects((previous) =>
+      previous.includes(projectId)
+        ? previous.filter((id) => id !== projectId)
+        : [...previous, projectId]
+    )
   }
 
   async function handleSubmit(event) {
@@ -99,6 +114,7 @@ function Dashboard({ user, token, onLogout }) {
       }
 
       resetForm()
+      setActiveTab('projects')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -112,6 +128,7 @@ function Dashboard({ user, token, onLogout }) {
     setWebsiteUrl(project.website_url)
     setError('')
     setMessage('')
+    setActiveTab('create')
   }
 
   async function handleDelete(project) {
@@ -134,12 +151,12 @@ function Dashboard({ user, token, onLogout }) {
         )
       )
 
+      setExpandedProjects((previous) =>
+        previous.filter((id) => id !== project.id)
+      )
+
       if (editingId === project.id) {
         resetForm()
-      }
-
-      if (selectedProjectId === project.id) {
-        setSelectedProjectId(null)
       }
 
       setMessage('Project deleted successfully')
@@ -150,33 +167,115 @@ function Dashboard({ user, token, onLogout }) {
     }
   }
 
+  async function handleDeleteAccount(event) {
+    event.preventDefault()
+    if (!window.confirm('Permanently delete your account, all projects and test results? This cannot be undone.')) return
+
+    setDeletingAccount(true)
+    setError('')
+    setMessage('')
+
+    try {
+      await deleteAccount(token, accountPassword)
+      setAccountPassword('')
+      onLogout()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setDeletingAccount(false)
+    }
+  }
+
   return (
     <main className="dashboard">
       <header className="dashboard-header">
         <h1>WebProbe</h1>
-        <button onClick={onLogout}>Logout</button>
+        <div className="project-actions">
+          <button onClick={onLogout} disabled={deletingAccount}>Logout</button>
+          <button
+            className="danger-button"
+            disabled={saving || deletingAccount}
+            onClick={() => {
+              setShowDeleteAccount(true)
+              setError('')
+              setMessage('')
+            }}
+          >
+            Delete Account
+          </button>
+        </div>
       </header>
 
       <section className="dashboard-content">
-        <h2>Dashboard</h2>
-        <p>Welcome, {user.email}</p>
+        {showDeleteAccount && (
+          <section className="project-panel">
+            <h2>Delete Account</h2>
+            <p>This permanently deletes your account, projects and test results.</p>
+            <form className="project-form" onSubmit={handleDeleteAccount}>
+              <label htmlFor="account-password">Current password</label>
+              <input
+                id="account-password"
+                type="password"
+                autoComplete="current-password"
+                value={accountPassword}
+                onChange={(event) => setAccountPassword(event.target.value)}
+                minLength={8}
+                maxLength={128}
+                required
+                disabled={deletingAccount}
+              />
+              <div className="project-actions">
+                <button type="submit" className="danger-button" disabled={deletingAccount || saving}>
+                  {deletingAccount ? 'Deleting...' : 'Permanently Delete Account'}
+                </button>
+                <button type="button" className="secondary-button" disabled={deletingAccount}
+                  onClick={() => {
+                    setShowDeleteAccount(false)
+                    setAccountPassword('')
+                    setError('')
+                  }}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+        <nav className="dashboard-tabs" aria-label="Workspace">
+          <button
+            className={`dashboard-tab ${activeTab === 'home' ? 'active' : ''}`}
+            onClick={() => switchTab('home')}
+            aria-pressed={activeTab === 'home'}
+            disabled={saving || deletingAccount}
+          >
+            Home
+          </button>
+          <button
+            className={`dashboard-tab ${activeTab === 'create' ? 'active' : ''}`}
+            onClick={() => switchTab('create')}
+            aria-pressed={activeTab === 'create'}
+            disabled={saving || deletingAccount}
+          >
+            Create Project
+          </button>
 
-        <section className="stats-grid">
-          <article className="stat-card">
-            <p>Total Projects</p>
-            <h2>{loading ? '...' : projects.length}</h2>
-          </article>
+          <button
+            className={`dashboard-tab ${activeTab === 'projects' ? 'active' : ''}`}
+            onClick={() => switchTab('projects')}
+            aria-pressed={activeTab === 'projects'}
+            disabled={saving || deletingAccount}
+          >
+            My Project
+          </button>
 
-          <article className="stat-card">
-            <p>Available Website Checks</p>
-            <h2>25</h2>
-          </article>
-
-          <article className="stat-card">
-            <p>Testing Categories</p>
-            <h2>8</h2>
-          </article>
-        </section>
+          <button
+            className={`dashboard-tab ${activeTab === 'results' ? 'active' : ''}`}
+            onClick={() => switchTab('results')}
+            aria-pressed={activeTab === 'results'}
+            disabled={saving || deletingAccount}
+          >
+            Test Results
+          </button>
+        </nav>
 
         {error && (
           <p className="error" role="alert">{error}</p>
@@ -186,148 +285,187 @@ function Dashboard({ user, token, onLogout }) {
           <p className="success" role="status">{message}</p>
         )}
 
-        <section className="project-panel">
-          <h2>
-            {editingId !== null
-              ? 'Edit Project'
-              : 'Create Project'}
-          </h2>
+        {activeTab === 'home' && (
+          <LandingPage authenticated={true} />
+        )}
 
-          <form
-            className="project-form"
-            onSubmit={handleSubmit}
-          >
-            <label htmlFor="project-name">
-              Project Name
-            </label>
-
-            <input
-              id="project-name"
-              value={name}
-              onChange={(event) =>
-                setName(event.target.value)
-              }
-              placeholder="Example Website"
-              maxLength={100}
-              disabled={saving}
-              required
-            />
-
-            <label htmlFor="website-url">
-              Website URL
-            </label>
-
-            <input
-              id="website-url"
-              type="url"
-              value={websiteUrl}
-              onChange={(event) =>
-                setWebsiteUrl(event.target.value)
-              }
-              placeholder="https://example.com"
-              maxLength={2048}
-              disabled={saving}
-              required
-            />
-
-            <div className="project-actions">
-              <button
-                type="submit"
-                disabled={saving || loading}
-              >
-                {saving
-                  ? 'Please wait...'
-                  : editingId !== null
-                    ? 'Save Changes'
-                    : 'Create Project'}
-              </button>
-
-              {editingId !== null && (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={resetForm}
-                  disabled={saving}
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          </form>
-        </section>
-
-        <section className="project-panel">
-          <h2>My Projects</h2>
-
-          {loading ? (
-            <p>Loading projects...</p>
-          ) : projects.length === 0 ? (
-            <p>No projects to display.</p>
-          ) : (
-            <div className="project-list">
-              {projects.map((project) => (
-                <article
-                  className="project-card"
-                  key={project.id}
-                >
-                  <div>
-                    <h3>{project.name}</h3>
-                    <p>{project.website_url}</p>
-                  </div>
-
-                  <div className="project-actions">
-                    <button
-                      onClick={() =>
-                        setSelectedProjectId(project.id)
-                      }
-                      disabled={saving}
-                    >
-                      Open Tests
-                    </button>
-
-                    <button
-                      className="secondary-button"
-                      onClick={() => handleEdit(project)}
-                      disabled={saving}
-                    >
-                      Edit
-                    </button>
-
-                    <button
-                      className="danger-button"
-                      onClick={() => handleDelete(project)}
-                      disabled={saving}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {selectedProject && (
+        {activeTab === 'create' && (
           <section className="project-panel">
-            <div className="test-panel-header">
-              <div>
-                <h2>{selectedProject.name}</h2>
-                <p>{selectedProject.website_url}</p>
+            <h2>
+              {editingId !== null
+                ? 'Edit Project'
+                : 'Create Project'}
+            </h2>
+
+            <form
+              className="project-form"
+              onSubmit={handleSubmit}
+            >
+              <label htmlFor="project-name">
+                Project Name
+              </label>
+
+              <input
+                id="project-name"
+                value={name}
+                onChange={(event) =>
+                  setName(event.target.value)
+                }
+                placeholder="Example Website"
+                maxLength={100}
+                disabled={saving || deletingAccount}
+                required
+              />
+
+              <label htmlFor="website-url">
+                Website URL
+              </label>
+
+              <input
+                id="website-url"
+                type="url"
+                value={websiteUrl}
+                onChange={(event) =>
+                  setWebsiteUrl(event.target.value)
+                }
+                placeholder="https://example.com"
+                maxLength={2048}
+                disabled={saving || deletingAccount}
+                required
+              />
+
+              <div className="project-actions">
+                <button
+                  type="submit"
+                  disabled={saving || loading || deletingAccount}
+                >
+                  {saving
+                    ? 'Please wait...'
+                    : editingId !== null
+                      ? 'Save Changes'
+                      : 'Create Project'}
+                </button>
+
+                {editingId !== null && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      resetForm()
+                      switchTab('projects')
+                    }}
+                    disabled={saving || deletingAccount}
+                  >
+                    Cancel
+                  </button>
+                )}
               </div>
+            </form>
+          </section>
+        )}
 
-              <button
-                className="secondary-button"
-                onClick={() => setSelectedProjectId(null)}
-              >
-                Close
-              </button>
-            </div>
+        {activeTab === 'projects' && (
+          <section className="project-panel">
+            <h2>My Project</h2>
 
-            <TestRuns
-              key={selectedProject.id}
-              project={selectedProject}
-              token={token}
-            />
+            {loading ? (
+              <p>Loading projects...</p>
+            ) : projects.length === 0 ? (
+              <p>No projects to display.</p>
+            ) : (
+              <div className="project-list">
+                {projects.map((project) => (
+                  <article
+                    className="workspace-project-card"
+                    key={project.id}
+                  >
+                    <div className="test-panel-header">
+                      <div>
+                        <h3>{project.name}</h3>
+                        <p>{project.website_url}</p>
+                      </div>
+
+                      <div className="project-actions">
+                        <button
+                          className="secondary-button"
+                          onClick={() => handleEdit(project)}
+                          disabled={saving || deletingAccount}
+                        >
+                          Edit
+                        </button>
+
+                        <button
+                          className="danger-button"
+                          onClick={() => handleDelete(project)}
+                          disabled={saving || deletingAccount}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+
+                    <TestRuns
+                      project={project}
+                      token={token}
+                      mode="execution"
+                    />
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === 'results' && (
+          <section className="project-panel">
+            <h2>Test Results</h2>
+
+            {loading ? (
+              <p>Loading projects...</p>
+            ) : projects.length === 0 ? (
+              <p>No projects to display.</p>
+            ) : (
+              <div className="project-list">
+                {projects.map((project) => {
+                  const expanded =
+                    expandedProjects.includes(project.id)
+
+                  return (
+                    <article
+                      className="workspace-project-card"
+                      key={project.id}
+                    >
+                      <div className="test-panel-header">
+                        <div>
+                          <h3>{project.name}</h3>
+                          <p>{project.website_url}</p>
+                        </div>
+
+                        <button
+                          className="secondary-button"
+                          onClick={() => toggleResults(project.id)}
+                          aria-expanded={expanded}
+                        >
+                          {expanded
+                            ? 'Hide Results'
+                            : 'Show Results'}
+                        </button>
+                      </div>
+
+                      {expanded && (
+                        <div className="project-results-scroll">
+                          <TestRuns
+                            project={project}
+                            token={token}
+                            mode="history"
+                          />
+                        </div>
+                      )}
+                    </article>
+                  )
+                })}
+              </div>
+            )}
           </section>
         )}
       </section>

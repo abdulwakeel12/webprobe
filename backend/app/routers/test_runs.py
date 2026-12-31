@@ -6,10 +6,12 @@ from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
 from backend.app.dependencies import (
+    get_current_user,
     get_owned_project,
     get_owned_test_run,
+    lock_user_for_write,
 )
-from backend.app.models import Project, TestRun
+from backend.app.models import Project, TestRun, User
 from backend.app.schemas import (
     TestRunResponse,
     TestRunDetailResponse,
@@ -30,9 +32,18 @@ router = APIRouter(
     status_code=status.HTTP_201_CREATED,
 )
 def create_test_run(
-    project: Project = Depends(get_owned_project),
+    project_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    lock_user_for_write(db, current_user.id)
+
+    project = get_owned_project(
+        project_id=project_id,
+        current_user=current_user,
+        db=db,
+    )
+
     test_run = TestRun(
         project_id=project.id
     )
@@ -77,14 +88,37 @@ def read_test_run(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def execute_run(
-    test_run: TestRun = Depends(get_owned_test_run),
+    run_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    lock_user_for_write(db, current_user.id)
+
+    test_run = get_owned_test_run(
+        run_id=run_id,
+        current_user=current_user,
+        db=db,
+    )
 
     if test_run.status != "pending":
         raise HTTPException(
             status_code=409,
             detail="Only pending test runs can be executed",
+        )
+
+    active_run = db.scalar(
+        select(TestRun.id)
+        .where(
+            TestRun.project_id == test_run.project_id,
+            TestRun.status.in_(["queued", "running"]),
+        )
+        .limit(1)
+    )
+
+    if active_run is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="A test is already in progress for this project",
         )
 
     try:
@@ -108,7 +142,7 @@ def execute_run(
     response = TestRunResponse(
         id=test_run.id,
         project_id=test_run.project_id,
-        status=test_run.status,
+        status="queued",
         started_at=test_run.started_at,
         completed_at=test_run.completed_at,
     )

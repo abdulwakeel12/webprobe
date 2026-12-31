@@ -1,7 +1,10 @@
+import pytest
 
-from backend.app.models import TestRun as RunModel
-
-
+from backend.app.models import (
+    Project,
+    TestRun as RunModel,
+    TestResult as ResultModel,
+)
 def test_create_project(client, auth_headers):
 
     response = client.post(
@@ -270,19 +273,79 @@ def test_delete_another_users_project(
     assert owner_response.json() == created_project
 
 
-def test_delete_project_with_test_runs(
-    client, auth_headers, created_project, db_session
-):
 
+@pytest.mark.parametrize(
+    "run_status",
+    ["pending", "completed", "failed"]
+)
+def test_delete_project_with_test_runs(
+    client, auth_headers, created_project,
+    db_session, run_status
+):
     project_id = created_project["id"]
 
     test_run = RunModel(
         project_id=project_id,
-        status="pending"
+        status=run_status
+    )
+
+    db_session.add(test_run)
+    db_session.flush()
+
+    result = ResultModel(
+        test_run_id=test_run.id,
+        category="availability",
+        check_name="http_status",
+        status="passed"
+    )
+
+    db_session.add(result)
+    db_session.commit()
+
+    run_id = test_run.id
+    result_id = result.id
+
+    response = client.delete(
+        f"/projects/{project_id}",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 204
+    assert response.content == b""
+
+    db_session.expire_all()
+
+    assert db_session.get(Project, project_id) is None
+    assert db_session.get(RunModel, run_id) is None
+    assert db_session.get(ResultModel, result_id) is None
+
+    read_response = client.get(
+        f"/projects/{project_id}",
+        headers=auth_headers
+    )
+
+    assert read_response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "run_status",
+    ["queued", "running"]
+)
+def test_reject_deletion_with_active_test(
+    client, auth_headers, created_project,
+    db_session, run_status
+):
+    project_id = created_project["id"]
+
+    test_run = RunModel(
+        project_id=project_id,
+        status=run_status
     )
 
     db_session.add(test_run)
     db_session.commit()
+
+    run_id = test_run.id
 
     response = client.delete(
         f"/projects/{project_id}",
@@ -290,12 +353,12 @@ def test_delete_project_with_test_runs(
     )
 
     assert response.status_code == 409
-    assert response.json()["detail"] == "Project contains test runs"
 
-    read_response = client.get(
-        f"/projects/{project_id}",
-        headers=auth_headers
+    assert response.json()["detail"] == (
+        "Cannot delete project while a test is in progress"
     )
 
-    assert read_response.status_code == 200
-    assert read_response.json() == created_project
+    db_session.expire_all()
+
+    assert db_session.get(Project, project_id) is not None
+    assert db_session.get(RunModel, run_id) is not None
