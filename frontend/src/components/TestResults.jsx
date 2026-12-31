@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from 'react'
+﻿
+import { useEffect, useState } from 'react'
 import { getTestRun } from '../services/api'
 
 function formatName(value) {
@@ -78,7 +79,7 @@ function TestResults({ runId, token, onClose }) {
     <section className="results-panel">
       <div className="test-panel-header">
         <div>
-          <h2>Test Report #{runId}</h2>
+          <h2>Latest Test Report</h2>
 
           {report && (
             <span
@@ -89,15 +90,19 @@ function TestResults({ runId, token, onClose }) {
           )}
         </div>
 
-        <button
-          className="secondary-button"
-          onClick={onClose}
-        >
-          Close Results
-        </button>
+        {onClose && (
+          <button
+            className="secondary-button"
+            onClick={onClose}
+          >
+            Close Results
+          </button>
+        )}
       </div>
 
-      {loading && <p>Loading test results...</p>}
+      {loading && (
+        <p>Loading test results...</p>
+      )}
 
       {error && (
         <p className="error" role="alert">
@@ -109,7 +114,19 @@ function TestResults({ runId, token, onClose }) {
         <>
           <div className="report-overview">
             <p>
-              Total Checks: <strong>{results.length}</strong>
+              Tested:{' '}
+              <strong>
+                {report.completed_at
+                  ? new Date(
+                      report.completed_at
+                    ).toLocaleString()
+                  : 'Unavailable'}
+              </strong>
+            </p>
+
+            <p>
+              Total Checks:{' '}
+              <strong>{results.length}</strong>
             </p>
 
             <p>

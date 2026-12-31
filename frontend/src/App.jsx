@@ -1,4 +1,5 @@
 
+import LandingPage from './components/LandingPage'
 import { useState, useEffect } from 'react'
 import {
   loginUser,
@@ -11,6 +12,7 @@ import './App.css'
 const TOKEN_KEY = 'webprobe_access_token'
 
 function App() {
+  const [view, setView] = useState('landing')
   const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -102,6 +104,15 @@ function App() {
     setError('')
     setMessage('')
     setMode('login')
+    setView('landing')
+  }
+
+  function openAuth(nextMode) {
+  setMode(nextMode)
+  setError('')
+  setMessage('')
+  setPassword('')
+  setView('auth')
   }
 
   function switchMode() {
@@ -131,6 +142,14 @@ function App() {
       />
     )
   }
+  if (view === 'landing') {
+  return (
+    <LandingPage
+      onLogin={() => openAuth('login')}
+      onRegister={() => openAuth('register')}
+    />
+  )
+}
 
   return (
     <main className="auth-page">

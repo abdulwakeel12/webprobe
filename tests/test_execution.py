@@ -1,8 +1,14 @@
 import pytest
 
+from backend.app.models import Project
+
 from sqlalchemy.orm import Session
 
-from backend.app.models import TestRun as RunModel
+from backend.app.models import (
+    TestRun as RunModel,
+    TestResult as ResultModel,
+)
+
 from backend.app.services.execution import (
     start_test_run,
     complete_test_run,
@@ -10,7 +16,6 @@ from backend.app.services.execution import (
     execute_test_run,
     save_test_result
 )
-
 @pytest.fixture
 def pending_run(db_session, created_project):
 
@@ -345,3 +350,215 @@ def test_reject_result_for_pending_run(db_session, pending_run):
         )
 
     assert len(pending_run.results) == 0
+
+
+def test_replace_previous_report(
+    db_session, pending_run
+):
+    def successful_checks(db, test_run):
+        save_test_result(
+            db,
+            test_run,
+            category="availability",
+            check_name="http_status",
+            status="passed"
+        )
+
+    first_run = execute_test_run(
+        db_session,
+        pending_run,
+        successful_checks
+    )
+
+    first_run_id = first_run.id
+    first_result_id = first_run.results[0].id
+
+    second_run = RunModel(
+        project_id=first_run.project_id
+    )
+
+    db_session.add(second_run)
+    db_session.commit()
+
+    second_run = execute_test_run(
+        db_session,
+        second_run,
+        successful_checks
+    )
+
+    db_session.expire_all()
+
+    assert second_run.status == "completed"
+    assert len(second_run.results) == 1
+
+    assert db_session.get(
+        RunModel, first_run_id
+    ) is None
+
+    assert db_session.get(
+        ResultModel, first_result_id
+    ) is None
+
+
+def test_preserve_report_during_execution(
+    db_session, pending_run
+):
+    start_test_run(db_session, pending_run)
+    complete_test_run(db_session, pending_run)
+
+    first_run_id = pending_run.id
+
+    second_run = RunModel(
+        project_id=pending_run.project_id
+    )
+
+    db_session.add(second_run)
+    db_session.commit()
+
+    start_test_run(db_session, second_run)
+
+    assert second_run.status == "running"
+
+    previous_run = db_session.get(
+        RunModel, first_run_id
+    )
+
+    assert previous_run is not None
+    assert previous_run.status == "completed"
+
+
+def test_preserve_report_after_failed_execution(
+    db_session, pending_run
+):
+    def successful_checks(db, test_run):
+        save_test_result(
+            db,
+            test_run,
+            category="availability",
+            check_name="http_status",
+            status="passed"
+        )
+
+    first_run = execute_test_run(
+        db_session,
+        pending_run,
+        successful_checks
+    )
+
+    first_run_id = first_run.id
+    first_result_id = first_run.results[0].id
+
+    second_run = RunModel(
+        project_id=first_run.project_id
+    )
+
+    db_session.add(second_run)
+    db_session.commit()
+
+    def failing_checks(db, test_run):
+        raise RuntimeError("Execution failed")
+
+    with pytest.raises(
+        RuntimeError,
+        match="Execution failed"
+    ):
+        execute_test_run(
+            db_session,
+            second_run,
+            failing_checks
+        )
+
+    db_session.expire_all()
+
+    assert second_run.status == "failed"
+
+    previous_run = db_session.get(
+        RunModel, first_run_id
+    )
+
+    assert previous_run is not None
+    assert previous_run.status == "completed"
+
+    assert db_session.get(
+        ResultModel, first_result_id
+    ) is not None
+
+
+def test_report_retention_project_isolation(
+    db_session, pending_run
+):
+    def successful_checks(db, test_run):
+        save_test_result(
+            db,
+            test_run,
+            category="availability",
+            check_name="http_status",
+            status="passed"
+        )
+
+    first_run = execute_test_run(
+        db_session,
+        pending_run,
+        successful_checks
+    )
+
+    first_run_id = first_run.id
+    project_id = first_run.project_id
+
+    original_project = db_session.get(
+        Project, project_id
+    )
+
+    other_project = Project(
+        user_id=original_project.user_id,
+        name="Second Project",
+        website_url="https://example.com/"
+    )
+
+    db_session.add(other_project)
+    db_session.flush()
+
+    other_run = RunModel(
+        project_id=other_project.id
+    )
+
+    db_session.add(other_run)
+    db_session.commit()
+
+    other_run = execute_test_run(
+        db_session,
+        other_run,
+        successful_checks
+    )
+
+    other_run_id = other_run.id
+    other_result_id = other_run.results[0].id
+
+    new_run = RunModel(
+        project_id=project_id
+    )
+
+    db_session.add(new_run)
+    db_session.commit()
+
+    new_run = execute_test_run(
+        db_session,
+        new_run,
+        successful_checks
+    )
+
+    db_session.expire_all()
+
+    assert new_run.status == "completed"
+
+    assert db_session.get(
+        RunModel, first_run_id
+    ) is None
+
+    assert db_session.get(
+        RunModel, other_run_id
+    ).status == "completed"
+
+    assert db_session.get(
+        ResultModel, other_result_id
+    ) is not None
